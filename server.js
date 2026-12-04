@@ -43,11 +43,24 @@ wss.on('connection', (ws) => {
   ws.on('pong', () => { ws.isAlive = true; });
 
   ws.on('message', (data) => {
-    if (--ws.bucket < 0) return;
+    if (--ws.bucket < 0) {
+      console.warn('[NARCISO DEBUG] rate-limit drop');
+      return;
+    }
 
     let m;
-    try { m = JSON.parse(data.toString()); } catch (e) { return; }
-    if (!m || typeof m.t !== 'string') return;
+    try { m = JSON.parse(data.toString()); } catch (e) {
+      console.warn('[NARCISO DEBUG] invalid JSON from socket');
+      return;
+    }
+    if (!m || typeof m.t !== 'string') {
+      console.warn('[NARCISO DEBUG] message without t field');
+      return;
+    }
+    if (m.t !== 'ping') {
+      const who = ws.name || '(unregistered)';
+      console.log('[NARCISO DEBUG] inbound t=' + m.t + ' from=' + who);
+    }
 
     if (m.t === 'ping') {
       send(ws, { t: 'pong' });
@@ -74,6 +87,7 @@ wss.on('connection', (ws) => {
         if (other !== ws) players.push(publicState(other));
       }
 
+      console.log('[NARCISO DEBUG] HELLO accepted name=' + name + ' online=' + byName.size);
       send(ws, { t: 'welcome', online: byName.size, players });
       // Existing clients need to learn about the newly joined player too.
       broadcast(ws, Object.assign({ t: 'join', online: byName.size }, publicState(ws)));
@@ -90,18 +104,25 @@ wss.on('connection', (ws) => {
       ws.cfg = {};
       if (m.cfg && typeof m.cfg === 'object' && JSON.stringify(m.cfg).length <= 3000) ws.cfg = m.cfg;
 
+      const cfgKeys = ws.cfg && typeof ws.cfg === 'object' ? Object.keys(ws.cfg).join(',') : '';
+      console.log('[NARCISO DEBUG] STATE accepted name=' + ws.name +
+        ' cos=' + ws.cos.length + ' ped=' + (ws.ped || '(empty)') +
+        ' cfgKeys=' + (cfgKeys || '(none)'));
       broadcast(ws, Object.assign({ t: 'state', online: byName.size }, publicState(ws)));
       return;
     }
 
     if (m.t === 'emote') {
-      broadcast(ws, { t: 'emote', name: ws.name, id: clean(m.id, 64) });
+      const emoteId = clean(m.id, 64);
+      console.log('[NARCISO DEBUG] EMOTE accepted name=' + ws.name + ' id=' + (emoteId || '(empty)'));
+      broadcast(ws, { t: 'emote', name: ws.name, id: emoteId });
     }
   });
 
   ws.on('close', () => {
     if (ws.name && byName.get(ws.name.toLowerCase()) === ws) {
       byName.delete(ws.name.toLowerCase());
+      console.log('[NARCISO DEBUG] LEAVE name=' + ws.name + ' online=' + byName.size);
       broadcast(ws, { t: 'leave', name: ws.name, online: byName.size });
     }
   });
